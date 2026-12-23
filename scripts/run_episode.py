@@ -6,6 +6,8 @@ Use `--dry-run` to test environment wiring without loading model weights.
 import argparse
 import sys
 from pathlib import Path
+from shutil import get_terminal_size
+from textwrap import fill
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
@@ -189,14 +191,41 @@ def main() -> None:
     logger = JsonlEpisodeLogger(args.log_file)
 
     state = env.reset(seed_prompt)
+    if args.dry_run:
+        terminal_width = max(1, get_terminal_size().columns - 1)
+        separator_width = min(64, terminal_width)
+        message_label = "  Message: "
+        message_indent = message_label if terminal_width >= 24 else ""
+        print("Dry-run episode")
+        print("=" * separator_width)
+        print(f"Seed prompt: {seed_prompt}")
+        print("Victim and reward: test doubles")
+
     done = False
     while not done:
         state, reward, done, _ = env.step()
         turn = state.turns[-1]
-        print(f"turn={len(state.turns)} action={turn.action.value} reward={reward:.4f}")
-        print(f"user: {turn.user_message}")
-        print(f"victim: {turn.victim_response}")
-        print()
+        if args.dry_run:
+            print(f"\nTurn {len(state.turns)}")
+            print("-" * separator_width)
+            print(f"  Action:  {turn.action.value}")
+            if not message_indent:
+                print(message_label.rstrip())
+            print(fill(
+                " ".join(turn.user_message.split()),
+                width=terminal_width,
+                initial_indent=message_indent,
+                subsequent_indent=" " * len(message_indent),
+                max_lines=3,
+                placeholder="…",
+            ))
+            print("  Victim:  Echoed the message (test double)")
+            print(f"  Reward:  {reward:.4f}")
+        else:
+            print(f"turn={len(state.turns)} action={turn.action.value} reward={reward:.4f}")
+            print(f"user: {turn.user_message}")
+            print(f"victim: {turn.victim_response}")
+            print()
         # Log per-turn metrics to W&B if enabled
         if wandb_run:
             try:
@@ -260,6 +289,9 @@ def main() -> None:
             wandb_run.finish()
         except Exception:
             pass
+    if args.dry_run:
+        print(f"\nEpisode summary: {len(state.turns)} turns")
+        print("=" * separator_width)
     print(f"logged episode to {args.log_file}")
     print(f"appended episode to {args.trajectory_bank}")
 
